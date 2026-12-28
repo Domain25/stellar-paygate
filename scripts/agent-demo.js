@@ -24,7 +24,8 @@ const post = async (path, body) => {
 };
 
 try {
-  const task = { workflow: 'account-report', input: process.argv[2] || seller.publicKey() };
+  const [input = seller.publicKey(), workflow = 'account-report'] = process.argv.slice(2);
+  const task = { workflow, input };
 
   step('Agent requests a task without paying');
   const quote = await post('/api/tasks', task);

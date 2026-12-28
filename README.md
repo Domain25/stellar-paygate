@@ -27,6 +27,7 @@ Open <http://127.0.0.1:4021>, click **Get price**, then **Pay with demo wallet**
 | --- | --- |
 | `npm start` | Web app and API |
 | `npm run demo` | Full agent flow in the terminal: 402, pay, verify, result, receipt, rejected replay |
+| `npm run demo:webhook` | Same flow, selling a separate HTTP service that refuses unpaid calls |
 | `npm run tx` | Sends one testnet payment and prints its hash (run `npm start` or `npm run demo` first) |
 | `npm test` | Offline tests |
 
@@ -36,7 +37,7 @@ Open <http://127.0.0.1:4021>, click **Get price**, then **Pay with demo wallet**
 | --- | --- |
 | Agent demo (`npm run demo`) | [`29d627d9b0a356c8ea177a8ad6a9988fba147bc919baf0440e109833581049c6`](https://stellar.expert/explorer/testnet/tx/29d627d9b0a356c8ea177a8ad6a9988fba147bc919baf0440e109833581049c6) |
 | Web app payment | [`501048df277e65b2222f9328bfb61913e854ea61412d5bfd5d35f0a0790ee8b4`](https://stellar.expert/explorer/testnet/tx/501048df277e65b2222f9328bfb61913e854ea61412d5bfd5d35f0a0790ee8b4) |
-| Webhook task payment | [`64317bb65d866408dbe0f6615b6a0ec0666b653cacf9f18d25dca591ed8350ea`](https://stellar.expert/explorer/testnet/tx/64317bb65d866408dbe0f6615b6a0ec0666b653cacf9f18d25dca591ed8350ea) |
+| Webhook demo (`npm run demo:webhook`) | [`bbb832b7d8a1a2afd2ec8b50fc08445dd2669f0865ea12a81d1c04173eab6d7e`](https://stellar.expert/explorer/testnet/tx/bbb832b7d8a1a2afd2ec8b50fc08445dd2669f0865ea12a81d1c04173eab6d7e) |
 | Plain payment (`npm run tx`) | [`1abbfe0e15cb2760c85c66312540a580b41693eed7aafd6ad7dc748a69840525`](https://stellar.expert/explorer/testnet/tx/1abbfe0e15cb2760c85c66312540a580b41693eed7aafd6ad7dc748a69840525) |
 | _Add yours_ | |
 
@@ -44,6 +45,18 @@ Open <http://127.0.0.1:4021>, click **Get price**, then **Pay with demo wallet**
 - Contract IDs: none. PayGate uses standard Stellar payments and has no Soroban contract.
 
 Testnet is reset periodically, after which old hashes stop resolving. Run `npm run demo` for a fresh one.
+
+## Check the claims yourself
+
+| Claim | How to confirm it |
+| --- | --- |
+| No result without payment | `npm run demo`: the first request returns HTTP 402 |
+| Payments are real | Open the printed transaction hash in the explorer |
+| A payment only unlocks its own task | `npm run demo`: reusing the hash for a second task returns HTTP 402 |
+| Receipts are signed by the seller | `npm run demo` checks the signature against the account that was paid |
+| It can sell an existing HTTP service | `npm run demo:webhook`: a direct call gets HTTP 401, the paid call gets a result |
+| Bad payments are rejected | `npm test`: wrong memo, recipient, asset or amount, late or failed payments |
+| A failed task can be retried for free | `npm test` |
 
 ## How it works
 
@@ -71,7 +84,7 @@ Before running anything, PayGate checks that the transaction:
 3. was made before the invoice expired
 4. paid at least the price, in native XLM, to the seller
 
-The receipt is signed with the seller's Stellar key and covers the task, transaction and result hashes, so the buyer can prove what was paid for and delivered. If a workflow fails after payment, the buyer can redeem the same hash again at no cost.
+The receipt is signed with the seller's Stellar key and covers the task, transaction and result hashes, so the buyer holds proof of what the seller says it delivered for that payment. If a workflow fails after payment, the buyer can redeem the same hash again at no cost.
 
 ### API
 
@@ -105,7 +118,7 @@ Have your webhook check the token. Otherwise anyone who learns the URL can bypas
 **Simplified or simulated**
 
 - **There is no LLM in this repo.** The buyer "agent" in `npm run demo` is a script, and the account report uses fixed rules. The webhook is where a real AI agent plugs in.
-- The webhook workflow is off by default. The webhook payment listed above was real, but the endpoint behind it was a local test stub.
+- The webhook workflow is off by default. `npm run demo:webhook` uses a small example service in this repo (a rule-based text analyzer). We have not tested it with n8n or Zapier.
 - "Pay with demo wallet" signs on the server with a throwaway testnet key, so that judges need no wallet. You can also pay from your own wallet and paste the hash.
 - `npm test` uses stubbed blockchain data so that it runs offline. The app and demo do not.
 
@@ -124,7 +137,8 @@ src/app.js         HTTP API and invoice lifecycle
 src/stellar.js     Payments, on-chain verification, receipts
 src/workflows.js   Tasks that can be sold
 src/accounts.js    Testnet account setup
-scripts/           Agent demo and payment script
+scripts/           Agent demos and payment script
+examples/          Example service to sell through the webhook
 public/            Web app
 test/              Offline tests
 ```

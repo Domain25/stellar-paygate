@@ -13,6 +13,8 @@
     "start": "node src/server.js",
     "predemo": "npm install --no-audit --no-fund --loglevel=error",
     "demo": "node scripts/agent-demo.js",
+    "predemo:webhook": "npm install --no-audit --no-fund --loglevel=error",
+    "demo:webhook": "node scripts/webhook-demo.js",
     "tx": "node scripts/send-payment.js",
     "test": "node --test"
   },
