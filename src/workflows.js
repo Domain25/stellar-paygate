@@ -43,15 +43,22 @@ async function accountReport(address) {
   };
 }
 
-/** Forwards the paid task to any HTTP automation (n8n, Zapier, an LLM agent...). */
-async function webhook(input, { id, txHash }) {
-  const res = await fetch(config.webhookUrl, {
+/** Sells any HTTP automation (n8n, Zapier, an LLM agent...) by forwarding paid tasks to it. */
+export const webhookWorkflow = ({ url, token, description }) => ({
+  description,
+  inputLabel: 'Prompt or input text',
+  validate: (input) => (input ? null : 'Input is required'),
+  run: (input, invoice) => callWebhook({ url, token, input, invoice }),
+});
+
+async function callWebhook({ url, token, input, invoice }) {
+  const res = await fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(config.webhookToken && { authorization: `Bearer ${config.webhookToken}` }),
+      ...(token && { authorization: `Bearer ${token}` }),
     },
-    body: JSON.stringify({ taskId: id, input, txHash }),
+    body: JSON.stringify({ taskId: invoice.id, input, txHash: invoice.txHash }),
     signal: AbortSignal.timeout(60_000),
   });
   const body = await res.text();
@@ -72,11 +79,10 @@ export const workflows = {
     run: accountReport,
   },
   ...(config.webhookUrl && {
-    webhook: {
+    webhook: webhookWorkflow({
+      url: config.webhookUrl,
+      token: config.webhookToken,
       description: 'Run the connected automation or AI agent',
-      inputLabel: 'Prompt or input text',
-      validate: (input) => (input ? null : 'Input is required'),
-      run: webhook,
-    },
+    }),
   }),
 };

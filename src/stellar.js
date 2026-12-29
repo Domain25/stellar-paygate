@@ -9,6 +9,20 @@ export const horizon = new Horizon.Server(config.horizonUrl);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const isNotFound = (err) => err?.response?.status === 404 || err?.name === 'NotFoundError';
 
+/** Retries a Horizon read, so a brief network failure does not break the flow. */
+async function retryRead(read, { attempts = 4, retryNotFound = false } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      return await read();
+    } catch (err) {
+      if (i >= attempts || (isNotFound(err) && !retryNotFound)) throw err;
+      await sleep(1000);
+    }
+  }
+}
+
+const loadAccount = (publicKey) => retryRead(() => horizon.loadAccount(publicKey));
+
 export const sha256Hex = (text) => createHash('sha256').update(text).digest('hex');
 
 /**
@@ -28,7 +42,7 @@ export function toStroops(amount) {
 /** Funds the account through Friendbot if it does not exist on testnet yet. */
 export async function ensureFunded(publicKey) {
   try {
-    await horizon.loadAccount(publicKey);
+    await loadAccount(publicKey);
     return false;
   } catch (err) {
     if (!isNotFound(err)) throw err;
@@ -41,7 +55,7 @@ export async function ensureFunded(publicKey) {
 /** Signs and submits a native XLM payment on testnet. Returns the tx hash. */
 export async function sendPayment({ secret, destination, amount, memoHash }) {
   const keypair = Keypair.fromSecret(secret);
-  const account = await horizon.loadAccount(keypair.publicKey());
+  const account = await loadAccount(keypair.publicKey());
   const builder = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: Networks.TESTNET,
@@ -56,22 +70,20 @@ export async function sendPayment({ secret, destination, amount, memoHash }) {
 }
 
 /** Reads a transaction and its operations from Horizon, or null if unknown. */
-export async function fetchTransaction(txHash, attempts = 4) {
-  for (let i = 1; ; i++) {
-    try {
+export async function fetchTransaction(txHash) {
+  try {
+    return await retryRead(async () => {
       const [tx, operations] = await Promise.all([
         horizon.transactions().transaction(txHash).call(),
         horizon.operations().forTransaction(txHash).limit(200).call(),
       ]);
       return { tx, operations: operations.records };
-    } catch (err) {
-      if (!isNotFound(err)) throw err;
-      if (i >= attempts) return null; // Horizon can lag a ledger behind.
-      await sleep(1000);
-    }
+    }, { retryNotFound: true }); // Horizon can lag a ledger behind.
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
   }
 }
-
 /** Pure check of on-chain data against an invoice. Returns a rejection reason or null. */
 export function rejectionReason({ tx, operations }, invoice) {
   if (!tx.successful) return 'Transaction failed on-chain';

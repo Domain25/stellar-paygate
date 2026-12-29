@@ -15,10 +15,13 @@
     "demo": "node scripts/agent-demo.js",
     "predemo:webhook": "npm install --no-audit --no-fund --loglevel=error",
     "demo:webhook": "node scripts/webhook-demo.js",
+    "predemo:ai": "npm install --no-audit --no-fund --loglevel=error",
+    "demo:ai": "node scripts/ai-demo.js",
     "tx": "node scripts/send-payment.js",
     "test": "node --test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "overrides": {

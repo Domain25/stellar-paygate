@@ -1,8 +1,10 @@
 // Offline tests: Horizon and the workflow are stubbed here (and only here).
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { after, before, beforeEach, test } from 'node:test';
 import { Keypair } from '@stellar/stellar-sdk';
 import { createApp, listen } from '../src/app.js';
+import { createBuyer } from '../src/buyer.js';
 import { rejectionReason, toStroops, verifyReceipt } from '../src/stellar.js';
 import { createStore } from '../src/store.js';
 
@@ -123,4 +125,40 @@ test('invalid requests are refused before an invoice is issued', async () => {
   assert.equal((await post('/api/tasks', { workflow: 'constructor', input: 'x' })).status, 400);
   assert.equal((await post('/api/tasks', { workflow: 'echo', input: '' })).status, 400);
   assert.equal((await post('/api/tasks', null)).status, 400);
+});
+
+function testBuyer(budgetXlm, baseUrl = base) {
+  const payments = [];
+  const buyer = createBuyer({
+    baseUrl,
+    budgetXlm,
+    pay: async ({ memoHash }) => {
+      payments.push(memoHash);
+      chain = onChain({ memoHash, tx: { created_at: new Date().toISOString() } });
+      return TX;
+    },
+  });
+  return { buyer, payments };
+}
+
+test('a buyer cannot exceed its budget, even with parallel purchases', async () => {
+  const { buyer, payments } = testBuyer('2');
+  const task = { workflow: 'echo', input: 'hello' };
+  const results = await Promise.allSettled([1, 2, 3].map(() => buyer.buy(task)));
+  assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'fulfilled', 'rejected']);
+  assert.match(results[2].reason.message, /over the remaining budget/);
+  assert.equal(payments.length, 2);
+});
+
+test('a buyer does not pay a quote made for a different task', async () => {
+  const dishonest = createServer((req, res) => {
+    res.writeHead(402, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ payment: { id: 'x', amount: '1', memo: 'ab'.repeat(32) } }));
+  });
+  const url = await listen(dishonest, 0, '127.0.0.1');
+  const { buyer, payments } = testBuyer('5', url);
+  await assert.rejects(buyer.buy({ workflow: 'echo', input: 'hello' }), /does not commit to this task/);
+  assert.equal(payments.length, 0);
+  dishonest.close();
+  dishonest.closeAllConnections();
 });

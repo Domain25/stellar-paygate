@@ -28,6 +28,7 @@ Open <http://127.0.0.1:4021>, click **Get price**, then **Pay with demo wallet**
 | `npm start` | Web app and API |
 | `npm run demo` | Full agent flow in the terminal: 402, pay, verify, result, receipt, rejected replay |
 | `npm run demo:webhook` | Same flow, selling a separate HTTP service that refuses unpaid calls |
+| `npm run demo:ai` | A Claude model decides what to buy within a budget (needs an API key, see below) |
 | `npm run tx` | Sends one testnet payment and prints its hash (run `npm start` or `npm run demo` first) |
 | `npm test` | Offline tests |
 
@@ -55,6 +56,7 @@ Testnet is reset periodically, after which old hashes stop resolving. Run `npm r
 | A payment only unlocks its own task | `npm run demo`: reusing the hash for a second task returns HTTP 402 |
 | Receipts are signed by the seller | `npm run demo` checks the signature against the account that was paid |
 | It can sell an existing HTTP service | `npm run demo:webhook`: a direct call gets HTTP 401, the paid call gets a result |
+| A buyer cannot exceed its budget | `npm test`: parallel purchases stop at the limit |
 | Bad payments are rejected | `npm test`: wrong memo, recipient, asset or amount, late or failed payments |
 | A failed task can be retried for free | `npm test` |
 
@@ -94,6 +96,18 @@ POST /api/tasks/:id/redeem   {"txHash": "..."}                                 -
 GET  /api/info                                                                 -> price and workflows
 ```
 
+### Let an AI agent do the buying
+
+`npm run demo:ai` gives a Claude model a goal, a 3 XLM budget and a market with two services. The model decides what is worth buying, pays on testnet and answers from the results.
+
+Put a [Claude API key](https://platform.claude.com) in `.env` as `ANTHROPIC_API_KEY` first. Usage is billed to that key. You can also set your own goal:
+
+```
+npm run demo:ai -- "your goal"
+```
+
+The model never sees a Stellar key and cannot send payments itself. It can only ask to buy. The code in `src/buyer.js` checks that each quote matches the task and stops at the budget, whatever the model asks for.
+
 ### Sell your own webhook
 
 Set these in `.env` and restart. A new workflow appears in the app and API. PayGate posts `{taskId, input, txHash}` to your URL after payment and returns its response to the buyer.
@@ -117,7 +131,7 @@ Have your webhook check the token. Otherwise anyone who learns the URL can bypas
 
 **Simplified or simulated**
 
-- **There is no LLM in this repo.** The buyer "agent" in `npm run demo` is a script, and the account report uses fixed rules. The webhook is where a real AI agent plugs in.
+- **Only `npm run demo:ai` uses an AI model.** So far it has been tested with real testnet payments but a scripted stand-in for the Claude API, not yet with a live model. The buyer in `npm run demo` is a script, and the account report uses fixed rules.
 - The webhook workflow is off by default. `npm run demo:webhook` uses a small example service in this repo (a rule-based text analyzer). We have not tested it with n8n or Zapier.
 - "Pay with demo wallet" signs on the server with a throwaway testnet key, so that judges need no wallet. You can also pay from your own wallet and paste the hash.
 - `npm test` uses stubbed blockchain data so that it runs offline. The app and demo do not.
@@ -136,6 +150,8 @@ Have your webhook check the token. Otherwise anyone who learns the URL can bypas
 src/app.js         HTTP API and invoice lifecycle
 src/stellar.js     Payments, on-chain verification, receipts
 src/workflows.js   Tasks that can be sold
+src/buyer.js       Buyer wallet: checks quotes, enforces the budget
+src/ai-agent.js    Claude model that decides what to buy
 src/accounts.js    Testnet account setup
 scripts/           Agent demos and payment script
 examples/          Example service to sell through the webhook
